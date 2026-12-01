@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import sys
+
 from typing import TYPE_CHECKING
 
 
@@ -10,14 +12,20 @@ if TYPE_CHECKING:
 
     from ansible_creator.arg_parser import SubParser
 
+from ansible_creator.output import Level, Msg
+
 
 class MigrateParserMixin:
     """Mixin providing migrate subcommand parsers.
 
     Attributes:
+        args: Parsed command line arguments.
+        pending_logs: Messages queued for output.
         migrate_parser: Parser for the migrate subcommand.
     """
 
+    args: argparse.Namespace
+    pending_logs: list[Msg]
     migrate_parser: argparse.ArgumentParser | None
 
     def _add_args_common(self, parser: argparse.ArgumentParser) -> None:
@@ -102,3 +110,24 @@ class MigrateParserMixin:
         )
         self._add_overwrite(parser)
         self._add_args_common(parser)
+
+    def _missing_migrate_type_help(self) -> bool:
+        """Report a missing migrate-type, printing the migrate help.
+
+        Returns:
+            True when ``migrate`` was invoked without a migrate-type.
+        """
+        if (
+            self.args.subcommand != "migrate"
+            or getattr(self.args, "migrate_type", None) is not None
+            or not self.migrate_parser
+        ):
+            return False
+        self.migrate_parser.print_help(sys.stderr)
+        self.pending_logs.append(
+            Msg(
+                prefix=Level.ERROR,
+                message="Missing required argument 'migrate-type'.\nChoose from: molecule",
+            )
+        )
+        return True

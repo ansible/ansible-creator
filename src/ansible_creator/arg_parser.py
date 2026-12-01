@@ -157,18 +157,7 @@ class Parser(MigrateParserMixin):
             self.exit_code = os.EX_USAGE
 
         # Show help for 'ansible-creator migrate' without arguments
-        if (
-            self.args.subcommand == "migrate"
-            and getattr(self.args, "migrate_type", None) is None
-            and self.migrate_parser
-        ):
-            self.migrate_parser.print_help(sys.stderr)
-            self.pending_logs.append(
-                Msg(
-                    prefix=Level.ERROR,
-                    message="Missing required argument 'migrate-type'.\nChoose from: molecule",
-                )
-            )
+        if self._missing_migrate_type_help():
             self.exit_code = os.EX_USAGE
 
         return self.args, self.pending_logs, self.exit_code

@@ -644,6 +644,28 @@ def test_migrate_ignores_dependency_not_yet_migrated(tmp_path: Path, output: Out
     assert "Cross-target role dependencies" not in next_steps.read_text()
 
 
+def test_cross_dependencies_without_molecule_dir(tmp_path: Path, output: Output) -> None:
+    """Return no dependencies when no scenarios exist on disk yet.
+
+    Covers the path where ``extensions/molecule`` has not been created, which
+    a dependency scan must tolerate rather than raise on.
+
+    Args:
+        tmp_path: Temporary directory path.
+        output: Output class object.
+    """
+    collection = tmp_path / "ns" / "col"
+    collection.mkdir(parents=True)
+    (collection / "galaxy.yml").write_text("namespace: ns\nname: col\nversion: 1.0.0\n")
+    targets = collection / "tests" / "integration" / "targets"
+    targets.mkdir(parents=True)
+    _write_role_target(targets, "app")
+
+    migrate = Migrate(_migrate_config(output, collection, target_name="app"))
+
+    assert migrate._scan_cross_dependencies(["app"]) == {}
+
+
 def test_migrate_meta_without_cross_refs(tmp_path: Path, output: Output) -> None:
     """Meta file with only external (non-migrated) role refs produces no cross-dep section.
 
