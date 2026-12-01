@@ -19,6 +19,7 @@ _INIT_EXCLUDED_BUNDLES: frozenset[str] = frozenset(
         "execution-environment",
         "play-argspec",
         "molecule_migrate",
+        "playbook",
     },
 )
 

@@ -118,7 +118,7 @@ $ tree -lla /home/ansible-dev/collections/ansible_collections/testns/testname
 │   │   └── rulebooks
 │   │       └── rulebook.yml
 │   └── molecule
-│       ├── integration_hello_world
+│       ├── integration_sample_filter
 │       │   └── molecule.yml
 │       └── utils
 │           ├── playbooks
@@ -191,7 +191,7 @@ $ tree -lla /home/ansible-dev/collections/ansible_collections/testns/testname
 │   ├── integration
 │   │   ├── __init__.py
 │   │   ├── targets
-│   │   │   └── hello_world
+│   │   │   └── sample_filter
 │   │   │       └── tasks
 │   │   │           └── main.yml
 │   │   └── test_integration.py
@@ -204,16 +204,15 @@ $ tree -lla /home/ansible-dev/collections/ansible_collections/testns/testname
 **Note:**
 
 The scaffolded collection includes a `sample_filter` filter plugin, along with a
-molecule scenario and an integration test target for it, that can be run using
-`pytest`. This serves as an example for you to refer when writing tests for your
-Ansible plugins and can be removed when it is no longer required.
+molecule scenario and an integration test target for it. `tests/integration/test_integration.py`
+runs `molecule test --all` and does not depend on pytest-ansible. This serves as an
+example for you to refer when writing tests for your Ansible plugins and can be
+removed when it is no longer required.
 
-To run the `hello_world` integration test, follow these steps:
+To run the `sample_filter` integration test, follow these steps:
 
-- Git initialize the repository containing the scaffolded collection with
-  `git init`.
 - `pip install ansible-dev-tools`.
-- Invoke `pytest` from collection root.
+- Invoke `pytest` from the collection root, or run `molecule test --all`.
 
 ### Initialize Ansible playbook project
 
@@ -400,6 +399,7 @@ ansible-creator add resource <resource-type> <path>
 | devfile               | Add a devfile file to an existing Ansible project.                 |
 | execution-environment | Add a sample execution-environment.yml file to an existing path.   |
 | play-argspec          | Add playbook argspec examples file to an existing Ansible project. |
+| playbook              | Add a sample playbook.yml to an existing path.                     |
 | role                  | Add a role to an existing Ansible collection.                      |
 
 #### Example of adding a resource
@@ -410,6 +410,14 @@ ansible-creator add resource devcontainer /home/user/..path/to/your/existing_pro
 
 This command will scaffold the devcontainer directory at
 `/home/user/..path/to/your/existing_project`
+
+```console
+ansible-creator add resource playbook /home/user/..path/to/your/existing_project
+```
+
+This command will scaffold a sample `playbook.yml` at
+`/home/user/..path/to/your/existing_project`. Use this when you need a
+sample playbook rather than a full `init playbook` project.
 
 ### Add plugins to an existing ansible collection
 

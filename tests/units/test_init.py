@@ -158,6 +158,52 @@ def test_run_success_for_collection(
     cmp = dircmp(str(tmp_path), str(FIXTURES_DIR / "collection"), ignore=[".DS_Store", ".ansible"])
     diff = has_differences(dcmp=cmp, errors=[])
     assert diff == [], diff
+
+    # Regression guard for issue #588: the scaffolded molecule scenario, its
+    # integration-test target, and the sample filter plugin must all share one
+    # name so the generated output is internally consistent. converge.yml derives
+    # the target from the scenario by stripping the "integration_" prefix.
+    collection_root = tmp_path / "testorg" / "testcol"
+    filter_plugins = [
+        p.stem
+        for p in (collection_root / "plugins" / "filter").glob("*.py")
+        if p.name != "__init__.py"
+    ]
+    assert filter_plugins == ["sample_filter"], filter_plugins
+    plugin_name = filter_plugins[0]
+    scenarios = [
+        p.name
+        for p in (collection_root / "extensions" / "molecule").iterdir()
+        if p.is_dir() and p.name != "utils"
+    ]
+    assert scenarios == [f"integration_{plugin_name}"], scenarios
+    targets = [
+        p.name
+        for p in (collection_root / "tests" / "integration" / "targets").iterdir()
+        if p.is_dir()
+    ]
+    assert targets == [plugin_name], targets
+
+    # Regression guard for issue #672: new scaffolds must not inherit the
+    # deprecated pytest-ansible molecule_scenario fixture or dependency.
+    integration_test = (
+        collection_root / "tests" / "integration" / "test_integration.py"
+    ).read_text(encoding="utf-8")
+    assert "pytest_ansible" not in integration_test
+    assert "molecule_scenario" not in integration_test
+    assert "molecule test --all" in integration_test
+    requirements = (collection_root / "test-requirements.txt").read_text(encoding="utf-8")
+    assert "pytest-ansible" not in requirements
+    # Molecule sets MOLECULE_PROJECT_DIRECTORY to the collection root. A trailing
+    # "/.." resolves the sample-filter role outside the collection.
+    scenario_vars = (
+        collection_root / "extensions" / "molecule" / "utils" / "vars" / "vars.yml"
+    ).read_text(encoding="utf-8")
+    collection_root_line = next(
+        line for line in scenario_vars.splitlines() if line.startswith("collection_root:")
+    )
+    assert not collection_root_line.endswith("/..")
+
     # expect a CreatorError when the response to overwrite is no.
     monkeypatch.setattr("builtins.input", lambda _: "n")
     fail_msg = (

@@ -136,7 +136,7 @@ class V1:
         _, argv = self._build_argv(command_path, kwargs)
         return argv
 
-    def run(self, *command_path: str, **kwargs: Any) -> CreatorResult:  # noqa: C901,ANN401
+    def run(self, *command_path: str, **kwargs: Any) -> CreatorResult:  # noqa: ANN401
         """Execute an ansible-creator command dynamically.
 
         Constructs an argv list from the command path and kwargs, feeds it
@@ -187,26 +187,7 @@ class V1:
 
         # Determine the output path -- init/add/migrate need a workspace dir
         subcommand = command_path[0]
-        needs_workspace = subcommand in ("init", "add", "migrate")
-        output_dir: Path | None = None
-
-        if needs_workspace:
-            explicit_path = self._get_explicit_path(subcommand, kwargs)
-            if explicit_path is not None:
-                output_dir = Path(explicit_path)
-            else:
-                output_dir = Path(tempfile.mkdtemp(prefix="ansible-creator-"))
-
-            # Point the config at the actual output directory -- the
-            # leaf parser may not have the path argument so argparse can miss it.
-            if subcommand == "init":
-                args["init_path"] = str(output_dir)
-            else:
-                args["path"] = str(output_dir)
-
-            # For add commands targeting a bare directory, skip collection check
-            if subcommand == "add":
-                args.setdefault("skip_collection_check", True)
+        output_dir = self._resolve_output_dir(subcommand, args, kwargs)
 
         # Build Config from the remaining args (same as Cli.run)
         args["creator_version"] = __version__
@@ -242,6 +223,45 @@ class V1:
             logs=messages,
             message=message,
         )
+
+    def _resolve_output_dir(
+        self,
+        subcommand: str,
+        args: dict[str, Any],
+        kwargs: dict[str, Any],
+    ) -> Path | None:
+        """Determine the output directory for init/add/migrate commands.
+
+        Args:
+            subcommand: The subcommand name (e.g. "init", "add", "migrate").
+            args: Mutable dict of parsed arguments.
+            kwargs: Original caller kwargs.
+
+        Returns:
+            The resolved output directory path, or None if not needed.
+        """
+        if subcommand not in ("init", "add", "migrate"):
+            return None
+
+        explicit_path = self._get_explicit_path(subcommand, kwargs)
+        if explicit_path is not None:
+            output_dir = Path(explicit_path)
+        elif subcommand == "migrate":
+            # migrate works in place, so fall back to the parser default
+            # (the collection directory) rather than a throwaway temp dir.
+            return Path(args["path"]) if args.get("path") else None
+        else:
+            output_dir = Path(tempfile.mkdtemp(prefix="ansible-creator-"))
+
+        if subcommand == "init":
+            args["init_path"] = str(output_dir)
+        else:
+            args["path"] = str(output_dir)
+
+        if subcommand == "add":
+            args.setdefault("skip_collection_check", True)
+
+        return output_dir
 
     def _build_output(
         self,

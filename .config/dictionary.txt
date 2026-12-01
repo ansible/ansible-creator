@@ -11,10 +11,10 @@ argnames
 argspec
 argvalues
 capsys
-delenv
 devfile
 devspaces
 docsite
+dunder
 endraw
 fileh
 flatmap
