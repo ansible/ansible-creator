@@ -663,7 +663,7 @@ def test_cross_dependencies_without_molecule_dir(tmp_path: Path, output: Output)
 
     migrate = Migrate(_migrate_config(output, collection, target_name="app"))
 
-    assert migrate._scan_cross_dependencies(["app"]) == {}
+    assert not migrate._scan_cross_dependencies(["app"])
 
 
 def test_migrate_meta_without_cross_refs(tmp_path: Path, output: Output) -> None:
