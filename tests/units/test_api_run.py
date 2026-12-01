@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 import shutil
 
-from typing import TYPE_CHECKING
+from pathlib import Path
 
 import pytest
 
@@ -16,10 +16,6 @@ from ansible_creator.output import Level, Output
 from ansible_creator.subcommands.init import Init
 from ansible_creator.subcommands.schema import Schema
 from ansible_creator.utils import TermFeatures
-
-
-if TYPE_CHECKING:
-    from pathlib import Path
 
 
 @pytest.fixture(name="creator_api")
@@ -598,6 +594,54 @@ def test_add_with_explicit_path(creator_api: V1, tmp_path: Path) -> None:
     assert result.status == "success", result.message
     assert result.path == target
     assert (target / "devfile.yaml").exists()
+
+
+def _seed_migratable_collection(tmp_path: Path) -> Path:
+    """Create a collection with one role-shaped integration target.
+
+    Args:
+        tmp_path: Temporary directory path.
+
+    Returns:
+        Path to the collection root.
+    """
+    collection = tmp_path / "ns" / "col"
+    tasks = collection / "tests" / "integration" / "targets" / "alpha" / "tasks"
+    tasks.mkdir(parents=True)
+    (tasks / "main.yml").write_text("---\n- name: Ping\n  ansible.builtin.debug:\n    msg: hi\n")
+    (collection / "galaxy.yml").write_text("namespace: ns\nname: col\nversion: 1.0.0\n")
+    return collection
+
+
+def test_migrate_with_explicit_path(creator_api: V1, tmp_path: Path) -> None:
+    """Test migrate molecule with an explicit path kwarg.
+
+    migrate works in place, so result.path must be the collection directory
+    the caller named -- never a throwaway temp dir.
+
+    Args:
+        creator_api: V1 API instance.
+        tmp_path: Temporary directory path.
+    """
+    collection = _seed_migratable_collection(tmp_path)
+    result = creator_api.run("migrate", "molecule", path=str(collection), target_name="alpha")
+    assert result.status == "success", result.message
+    assert result.path == collection
+    assert (collection / "extensions" / "molecule" / "alpha" / "molecule.yml").is_file()
+
+
+def test_migrate_without_path_uses_cwd(creator_api: V1) -> None:
+    """Test migrate molecule without a path kwarg.
+
+    With no explicit path the parser default (the current directory) is
+    reported, so the API never invents a temp dir for an in-place command.
+
+    Args:
+        creator_api: V1 API instance.
+    """
+    result = creator_api.run("migrate", "molecule", target_name="alpha")
+    assert result.status == "error"
+    assert result.path == Path()
 
 
 def test_run_schema_subcommand(creator_api: V1) -> None:

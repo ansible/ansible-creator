@@ -582,6 +582,68 @@ def test_migrate_detects_cross_dependencies_yaml_ext(tmp_path: Path, output: Out
     assert "Cross-target role dependencies" in content
 
 
+def test_migrate_detects_dependency_on_previous_run(tmp_path: Path, output: Output) -> None:
+    """Detect a dependency on a scenario migrated by an earlier run.
+
+    Dependency discovery must not be limited to the current batch: a target
+    migrated incrementally may reference a scenario that already exists under
+    ``extensions/molecule/`` from a previous invocation.
+
+    Args:
+        tmp_path: Temporary directory path.
+        output: Output class object.
+    """
+    collection = tmp_path / "ns" / "col"
+    collection.mkdir(parents=True)
+    (collection / "galaxy.yml").write_text("namespace: ns\nname: col\nversion: 1.0.0\n")
+    targets = collection / "tests" / "integration" / "targets"
+    targets.mkdir(parents=True)
+    target_app = _write_role_target(targets, "app")
+    meta = target_app / "meta"
+    meta.mkdir()
+    (meta / "main.yml").write_text("---\ndependencies:\n  - role: setup_db\n")
+
+    # Simulate an earlier run that already migrated setup_db.
+    previous = collection / "extensions" / "molecule" / "setup_db"
+    previous.mkdir(parents=True)
+    (previous / "molecule.yml").write_text("---\ndriver:\n  name: default\n")
+
+    Migrate(_migrate_config(output, collection, target_name="app")).run()
+
+    next_steps = collection / "extensions" / "molecule" / "MIGRATE_NEXT_STEPS.md"
+    content = next_steps.read_text()
+    assert "setup_db" in content
+    assert "Cross-target role dependencies" in content
+
+
+def test_migrate_ignores_dependency_not_yet_migrated(tmp_path: Path, output: Output) -> None:
+    """Do not report a role reference that is not a Molecule scenario.
+
+    A target still sitting under ``tests/integration/targets/`` has no
+    scenario to depend on yet, so it is not surfaced as a cross-target
+    dependency.
+
+    Args:
+        tmp_path: Temporary directory path.
+        output: Output class object.
+    """
+    collection = tmp_path / "ns" / "col"
+    collection.mkdir(parents=True)
+    (collection / "galaxy.yml").write_text("namespace: ns\nname: col\nversion: 1.0.0\n")
+    targets = collection / "tests" / "integration" / "targets"
+    targets.mkdir(parents=True)
+    _write_role_target(targets, "setup_db")
+    target_app = _write_role_target(targets, "app")
+    meta = target_app / "meta"
+    meta.mkdir()
+    (meta / "main.yml").write_text("---\ndependencies:\n  - role: setup_db\n")
+
+    Migrate(_migrate_config(output, collection, target_name="app")).run()
+
+    next_steps = collection / "extensions" / "molecule" / "MIGRATE_NEXT_STEPS.md"
+    assert "Cross-target role dependencies" not in next_steps.read_text()
+
+
 def test_migrate_meta_without_cross_refs(tmp_path: Path, output: Output) -> None:
     """Meta file with only external (non-migrated) role refs produces no cross-dep section.
 

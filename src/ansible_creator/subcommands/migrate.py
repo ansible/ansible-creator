@@ -275,15 +275,24 @@ class Migrate:
         resolved automatically — they require human or agent analysis to
         map into Molecule's shared-state lifecycle.
 
+        A reference counts when it names any scenario that exists under
+        ``extensions/molecule/``, not only a scenario created in this run,
+        so incremental migrations do not silently miss a dependency on a
+        target migrated by an earlier run.
+
         Args:
-            migrated: Names of targets that were migrated.
+            migrated: Names of targets that were migrated in this run.
 
         Returns:
             Mapping of target name to list of referenced role names found
             in its ``meta/main.yml``.  Empty when no cross-refs detected.
         """
         molecule_root = self._collection_path / "extensions" / "molecule"
-        migrated_set = set(migrated)
+        known_set = set(migrated)
+        if molecule_root.is_dir():
+            known_set.update(
+                scenario.parent.name for scenario in molecule_root.glob("*/molecule.yml")
+            )
         dep_map: dict[str, list[str]] = {}
 
         for name in migrated:
@@ -296,7 +305,7 @@ class Migrate:
                 refs = [
                     m.group(1)
                     for m in _ROLE_REF_RE.finditer(text)
-                    if m.group(1) in migrated_set and m.group(1) != name
+                    if m.group(1) in known_set and m.group(1) != name
                 ]
                 if refs:
                     dep_map[name] = refs
