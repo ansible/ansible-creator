@@ -368,6 +368,33 @@ class Migrate:
             else:
                 skill_dest.write_text(skill_content, encoding="utf-8")
 
+    def _warn_if_stale_shared_file(self, dest: Path, filename: str) -> None:
+        """Warn when an existing shared file predates the migrated layout.
+
+        The shared files are never overwritten, so a collection that already had
+        a converge-only ``config.yml`` keeps it and the migrated scenarios lose
+        the shared-state lifecycle without any visible sign.
+
+        Args:
+            dest: Existing shared file that was left unchanged.
+            filename: Base name of the shared file, used for the message.
+        """
+        required = {
+            "config.yml": ("shared_state", "- verify"),
+            "inventory.yml": ("ansible_connection",),
+        }[filename]
+        current = dest.read_text(encoding="utf-8")
+        missing = [key for key in required if key not in current]
+        if not missing:
+            return
+        self.output.warning(
+            msg=(
+                f"{dest} already existed and was left unchanged, but it does not match "
+                f"the migrated layout (missing {', '.join(missing)}). Migrated "
+                "scenarios may not run the shared-state lifecycle until it is updated."
+            ),
+        )
+
     def _ensure_shared_config(self) -> None:
         """Write shared config, inventory, and default scenario if missing."""
         molecule_root = self._collection_path / "extensions" / "molecule"
@@ -375,6 +402,7 @@ class Migrate:
         for filename in ("config.yml", "inventory.yml"):
             dest = molecule_root / filename
             if dest.exists():
+                self._warn_if_stale_shared_file(dest, filename)
                 continue
             dest.write_text(
                 (self._resource_root / filename).read_text(encoding="utf-8"),

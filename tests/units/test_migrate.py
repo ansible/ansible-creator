@@ -743,3 +743,51 @@ def test_migrate_default_scenario_preserved(collection_path: Path, output: Outpu
 
     Migrate(_migrate_config(output, collection_path, target_name="beta", keep_targets=True)).run()
     assert default_mol.read_text() == "# custom default\n"
+
+
+def test_migrate_warns_on_stale_shared_config(
+    collection_path: Path,
+    output: Output,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """Warn when an existing shared config predates the migrated layout.
+
+    Covers a collection that already ships a converge-only ``config.yml``, as
+    ansible.utils#444 does: migrate leaves it alone, so the warning is the only
+    signal that the shared-state lifecycle will not be used.
+
+    Args:
+        collection_path: Seeded collection path.
+        output: Output class object.
+        capsys: Pytest capture fixture.
+    """
+    stale = "---\nprerun: false\nscenario:\n  test_sequence:\n    - converge\n"
+    config_path = collection_path / "extensions" / "molecule" / "config.yml"
+    config_path.parent.mkdir(parents=True)
+    config_path.write_text(stale)
+
+    Migrate(_migrate_config(output, collection_path, target_name="alpha")).run()
+
+    assert config_path.read_text() == stale
+    captured = capsys.readouterr().out
+    assert "does not match the migrated layout" in captured
+    assert "shared_state" in captured
+
+
+def test_migrate_does_not_warn_when_shared_config_current(
+    collection_path: Path,
+    output: Output,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """Stay quiet when the existing shared files already match the layout.
+
+    Args:
+        collection_path: Seeded collection path.
+        output: Output class object.
+        capsys: Pytest capture fixture.
+    """
+    Migrate(_migrate_config(output, collection_path, target_name="alpha")).run()
+
+    Migrate(_migrate_config(output, collection_path, target_name="beta")).run()
+
+    assert "does not match the migrated layout" not in capsys.readouterr().out
