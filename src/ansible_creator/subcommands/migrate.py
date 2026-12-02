@@ -23,7 +23,7 @@ if TYPE_CHECKING:
 RESOURCE_PACKAGE = "ansible_creator.resources.common.molecule_migrate"
 TASK_MAIN_NAMES = ("tasks/main.yml", "tasks/main.yaml")
 META_MAIN_NAMES = ("meta/main.yml", "meta/main.yaml")
-_ROLE_REF_RE = re.compile(r"role:\s*(\S+)")
+_ROLE_REF_RE = re.compile(r"role:\s*['\"]?([^'\"\s]+)['\"]?")
 
 
 class Migrate:
@@ -119,10 +119,8 @@ class Migrate:
         skipped: list[str] = []
 
         for name in candidates:
+            self._validate_target_name(name=name, targets_dir=targets_dir)
             source = targets_dir / name
-            if not source.resolve().is_relative_to(targets_dir.resolve()):
-                msg = f"Target name {name!r} resolves outside {targets_dir}."
-                raise CreatorError(msg)
             if not source.is_dir():
                 msg = f"Integration target not found: {source}"
                 raise CreatorError(msg)
@@ -177,6 +175,26 @@ class Migrate:
                     "See MIGRATE_NEXT_STEPS.md for details."
                 ),
             )
+
+    @staticmethod
+    def _validate_target_name(name: str, targets_dir: Path) -> None:
+        """Reject target names that escape or alias the integration targets directory.
+
+        Args:
+            name: Requested target or scenario name.
+            targets_dir: Integration targets directory.
+
+        Raises:
+            CreatorError: When the name escapes or aliases ``targets_dir``.
+        """
+        if not (targets_dir / name).resolve().is_relative_to(targets_dir.resolve()):
+            msg = f"Target name {name!r} resolves outside {targets_dir}."
+            raise CreatorError(msg)
+        # An absolute name (or one carrying separators) aliases the scenario directory
+        # to the source target, so the overwrite branch would delete the source.
+        if name != targets_dir.joinpath(name).name:
+            msg = f"Target name {name!r} must be a single directory name."
+            raise CreatorError(msg)
 
     @staticmethod
     def _is_role_shaped(target_dir: Path) -> bool:

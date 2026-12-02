@@ -241,6 +241,35 @@ def test_migrate_rejects_path_traversal(collection_path: Path, output: Output) -
         Migrate(_migrate_config(output, collection_path, target_name="../../etc")).run()
 
 
+def test_migrate_rejects_absolute_target_name(collection_path: Path, output: Output) -> None:
+    """Reject an absolute target name instead of aliasing and deleting the source.
+
+    Args:
+        collection_path: Seeded collection path.
+        output: Output class object.
+    """
+    targets = collection_path / "tests" / "integration" / "targets"
+    absolute = str((targets / "alpha").resolve())
+
+    with pytest.raises(CreatorError, match="single directory name"):
+        Migrate(
+            _migrate_config(output, collection_path, target_name=absolute, force=True),
+        ).run()
+
+    assert (targets / "alpha" / "tasks" / "main.yml").is_file()
+
+
+def test_migrate_rejects_nested_target_name(collection_path: Path, output: Output) -> None:
+    """Reject target names carrying path separators.
+
+    Args:
+        collection_path: Seeded collection path.
+        output: Output class object.
+    """
+    with pytest.raises(CreatorError, match="single directory name"):
+        Migrate(_migrate_config(output, collection_path, target_name="alpha/tasks")).run()
+
+
 def test_migrate_no_overwrite(collection_path: Path, output: Output) -> None:
     """Fail when scenario paths exist and --no-overwrite is set.
 
@@ -554,6 +583,31 @@ def test_migrate_detects_cross_dependencies(tmp_path: Path, output: Output) -> N
     content = next_steps.read_text()
     assert "setup_db" in content
     assert "Cross-target role dependencies" in content
+
+
+def test_migrate_detects_quoted_cross_dependencies(tmp_path: Path, output: Output) -> None:
+    """Detect a quoted role reference in meta/main.yml.
+
+    Args:
+        tmp_path: Temporary directory path.
+        output: Output class object.
+    """
+    collection = tmp_path / "ns" / "col"
+    collection.mkdir(parents=True)
+    (collection / "galaxy.yml").write_text("namespace: ns\nname: col\nversion: 1.0.0\n")
+    targets = collection / "tests" / "integration" / "targets"
+    targets.mkdir(parents=True)
+    _write_role_target(targets, "setup_db")
+    target_app = _write_role_target(targets, "app")
+    meta = target_app / "meta"
+    meta.mkdir()
+    (meta / "main.yml").write_text("---\ndependencies:\n  - role: 'setup_db'\n")
+
+    Migrate(_migrate_config(output, collection, migrate_all=True)).run()
+
+    next_steps = collection / "extensions" / "molecule" / "MIGRATE_NEXT_STEPS.md"
+    content = next_steps.read_text()
+    assert "- **app** depends on: setup_db" in content
 
 
 def test_migrate_detects_cross_dependencies_yaml_ext(tmp_path: Path, output: Output) -> None:
