@@ -774,7 +774,8 @@ scenario:
     Migrate(_migrate_config(output, collection_path, target_name="alpha")).run()
 
     assert config_path.read_text() == stale
-    captured = capsys.readouterr().out
+    # The console output is wrapped, so compare on collapsed whitespace.
+    captured = " ".join(capsys.readouterr().out.split())
     assert "does not match the migrated layout" in captured
     assert "shared_state" in captured
 
@@ -795,4 +796,5 @@ def test_migrate_does_not_warn_when_shared_config_current(
 
     Migrate(_migrate_config(output, collection_path, target_name="beta")).run()
 
-    assert "does not match the migrated layout" not in capsys.readouterr().out
+    captured = " ".join(capsys.readouterr().out.split())
+    assert "does not match the migrated layout" not in captured
