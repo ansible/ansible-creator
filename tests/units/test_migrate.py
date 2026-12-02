@@ -761,7 +761,12 @@ def test_migrate_warns_on_stale_shared_config(
         output: Output class object.
         capsys: Pytest capture fixture.
     """
-    stale = "---\nprerun: false\nscenario:\n  test_sequence:\n    - converge\n"
+    stale = """---
+prerun: false
+scenario:
+  test_sequence:
+    - converge
+"""
     config_path = collection_path / "extensions" / "molecule" / "config.yml"
     config_path.parent.mkdir(parents=True)
     config_path.write_text(stale)
