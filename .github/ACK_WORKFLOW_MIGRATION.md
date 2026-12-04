@@ -8,7 +8,9 @@ PR trigger rather than requesting an event-policy exception.
 
 - `ack.yml` runs on `pull_request` with read-only contents and PR permissions.
   It does not receive inherited secrets, check out code, or write labels.
-  Existing merge-group triggers are retained and complete without PR metadata.
+  This repository did not have a merge-group ACK trigger; that behavior is
+  unchanged. Its tox workflow continues to run for merge groups. Confirm branch
+  protection requirements before enabling ACK as a merge-queue requirement.
 - As in the Portal migration, an existing `breaking`, `chore`, `feat`, or `fix`
   label passes the check. A matching conventional title or breaking-change body
   also passes while the trusted follow-up applies its labels. This deliberately
@@ -16,7 +18,8 @@ PR trigger rather than requesting an event-policy exception.
 - `ack-update.yml` listens for completed ACK runs. The shared implementation
   fetches the run and current PR through GitHub's API and matches repository,
   source workflow, branch, and head SHA. Closed, stale, and ambiguous PRs are
-  skipped. Canceled or unrelated source runs cannot authorize writes.
+  skipped. Canceled or unrelated source runs cannot authorize writes. The caller
+  explicitly sets `source-workflow: .github/workflows/ack.yml`.
 - Only the trusted follow-up gets PR write permissions. It never checks out PR
   code, restores a PR cache, or reads PR artifacts. Labels use current API data.
 - The optional `BOT_PAT` or `ANSIBUDDY_BOT_PAT` enables DevTools project enrollment
@@ -41,7 +44,10 @@ also retain their scheduled, manual, release, and merge-group source events.
 
 ## Rollout and verification
 
-1. Review and merge the shared team-devtools implementation and then the callers.
+1. Merge prerequisite: review and merge [team-devtools PR #551](https://github.com/ansible/team-devtools/pull/551)
+   before this caller PR. The pinned commit must be reachable from shared `main`;
+   if the shared PR is squash-merged or rebased, re-pin all shared calls to the
+   reviewed merge commit before merging this caller.
    Callers pin the shared implementation to a reviewed commit. A new trusted
    follow-up runs only after its definition exists on the default branch.
 2. Smoke-test a same-repository PR and a fork PR. Verify conventional title edits,
@@ -49,9 +55,16 @@ also retain their scheduled, manual, release, and merge-group source events.
    without 403 errors. Unclassified PRs must fail until classified.
 3. Confirm the existing ACK required-check name and merge-queue behavior where
    configured. Verify stale runs cannot label or auto-merge a newer PR revision.
-4. With the optional bot token configured in the existing `ack` environment,
-   verify project enrollment and auto-merge for an eligible bot PR. Ordinary
-   contributors must never become eligible through PR content.
+4. The shared reusable job declares `environment: ack`; GitHub does not allow
+   `environment` on a job that calls a reusable workflow. Keep the two named
+   secret mappings: the shared job can use the caller repository's `ack`
+   environment secrets, which take precedence over repository/organization
+   secrets with the same names. Verify bot-token availability and project
+   enrollment/auto-merge for an eligible bot PR after merging. No bot token is
+   currently listed in this repository or its `ack` environment; organization
+   secret availability must be checked separately. Missing tokens skip these
+   optional operations. Ordinary contributors must never become eligible through
+   PR content.
 5. Where Sonar is configured, verify source-commit analysis and coverage on a
    fork PR and a push to the default branch. Preserve required check names.
 6. Record workflow-focused checks, CI results, and post-merge smoke results in
@@ -62,3 +75,5 @@ Portal migrated independently in ansible-backstage-plugins PRs #971 and #1146.
 It no longer calls the shared ACK workflow in that implementation.
 
 [GitHub workflow-run security](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#workflow_run)
+
+[GitHub reusable workflow environment secrets](https://docs.github.com/en/actions/how-tos/reuse-automations/reuse-workflows#using-inputs-and-secrets-in-a-reusable-workflow)
