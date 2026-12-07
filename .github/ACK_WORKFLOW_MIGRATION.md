@@ -44,12 +44,14 @@ also retain their scheduled, manual, release, and merge-group source events.
 
 ## Rollout and verification
 
-1. Merge prerequisite: review and merge [team-devtools PR #551](https://github.com/ansible/team-devtools/pull/551)
-   before this caller PR. The pinned commit must be reachable from shared `main`;
-   if the shared PR is squash-merged or rebased, re-pin all shared calls to the
-   reviewed merge commit before merging this caller.
-   Callers pin the shared implementation to a reviewed commit. A new trusted
-   follow-up runs only after its definition exists on the default branch.
+1. [team-devtools PR #551](https://github.com/ansible/team-devtools/pull/551)
+   has merged. All three shared calls pin its reviewed merge commit
+   `5c301590627b226ba341527cecedaefb00f23bf4` on shared `main`. The ACK update
+   caller also requires a successful source conclusion, matching the shared
+   implementation. Coverage explicitly expects `.github/workflows/tox.yml`.
+   The trusted follower only runs after its definition exists on this repository's
+   default branch. Keep AAP-103650 open until the production evidence in steps
+   2–6 is recorded; PR checks alone cannot prove live label/bot/Sonar behavior.
 2. Smoke-test a same-repository PR and a fork PR. Verify conventional title edits,
    label additions/removals, and new commits rerun ACK, and labels are applied
    without 403 errors. Unclassified PRs must fail until classified.
