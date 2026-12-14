@@ -185,6 +185,7 @@ class V1:
         args = vars(namespace)
         output, messages = self._build_output(args, kwargs)
 
+        # Determine the output path -- init/add/migrate need a workspace dir
         subcommand = command_path[0]
         output_dir = self._resolve_output_dir(subcommand, args, kwargs)
 
@@ -229,22 +230,26 @@ class V1:
         args: dict[str, Any],
         kwargs: dict[str, Any],
     ) -> Path | None:
-        """Determine the output directory for init/add commands.
+        """Determine the output directory for init/add/migrate commands.
 
         Args:
-            subcommand: The subcommand name (e.g. "init", "add").
+            subcommand: The subcommand name (e.g. "init", "add", "migrate").
             args: Mutable dict of parsed arguments.
             kwargs: Original caller kwargs.
 
         Returns:
             The resolved output directory path, or None if not needed.
         """
-        if subcommand not in ("init", "add"):
+        if subcommand not in ("init", "add", "migrate"):
             return None
 
         explicit_path = self._get_explicit_path(subcommand, kwargs)
         if explicit_path is not None:
             output_dir = Path(explicit_path)
+        elif subcommand == "migrate":
+            # migrate works in place, so fall back to the parser default
+            # (the collection directory) rather than a throwaway temp dir.
+            return Path(args["path"]) if args.get("path") else None
         else:
             output_dir = Path(tempfile.mkdtemp(prefix="ansible-creator-"))
 
@@ -458,6 +463,6 @@ class V1:
         """
         if subcommand == "init" and "init_path" in kwargs:
             return str(kwargs["init_path"])
-        if subcommand == "add" and "path" in kwargs:
+        if subcommand in ("add", "migrate") and "path" in kwargs:
             return str(kwargs["path"])
         return None
