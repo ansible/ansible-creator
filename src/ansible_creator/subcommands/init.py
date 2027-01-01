@@ -14,6 +14,7 @@ import yaml
 
 from ansible_creator.bundles import get_init_bundle_names
 from ansible_creator.exceptions import CreatorError
+from ansible_creator.galaxy_cfg import render_ansible_cfg
 from ansible_creator.templar import Templar
 from ansible_creator.types import (
     DE_DEFAULTS,
@@ -629,22 +630,4 @@ class Init:
         Returns:
             The rendered ansible.cfg content.
         """
-        servers = self._ee_config.galaxy_servers
-        lines = [
-            "[galaxy]",
-            f"server_list = {', '.join(s.id for s in servers)}",
-            "",
-        ]
-        for server in servers:
-            lines.append(f"[galaxy_server.{server.id}]")
-            lines.append(f"url = {server.url}")
-            if server.auth_url:
-                lines.append(f"auth_url = {server.auth_url}")
-            if not server.validate_certs:
-                lines.append("validate_certs = false")
-            if server.token_required:
-                token_var = f"ANSIBLE_GALAXY_SERVER_{server.id.upper()}_TOKEN"
-                lines.append(f"# Token: set {token_var} as a repository secret")
-            lines.append("")
-
-        return "\n".join(lines)
+        return render_ansible_cfg(self._ee_config.galaxy_servers)
