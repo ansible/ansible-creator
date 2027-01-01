@@ -11,6 +11,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, TypeAlias
 
 from ansible_creator.bundles import get_init_bundle_names
+from ansible_creator.galaxy_cfg import register_galaxy_server_subparser
 from ansible_creator.output import Level, Msg
 
 from ._arg_parser_custom import CustomArgumentParser
@@ -131,7 +132,7 @@ class Parser:
                     prefix=Level.ERROR,
                     message="Missing required argument 'resource-type'.\n"
                     "Choose from: devcontainer, devfile, ee-ci, execution-environment, "
-                    "play-argspec, playbook, role",
+                    "galaxy-server, play-argspec, playbook, role",
                 )
             )
             self.exit_code = os.EX_USAGE
@@ -293,6 +294,7 @@ class Parser:
         self._add_resource_devfile(subparser=subparser)
         self._add_resource_ee_ci(subparser=subparser)
         self._add_resource_execution_env(subparser=subparser)
+        register_galaxy_server_subparser(subparser, self._add_overwrite, self._add_args_common)
         self._add_resource_play_argspec(subparser=subparser)
         self._add_resource_playbook(subparser=subparser)
         self._add_resource_role(subparser=subparser)
