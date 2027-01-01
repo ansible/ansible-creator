@@ -11,8 +11,14 @@ import yaml
 
 from ansible_creator.constants import GLOBAL_TEMPLATE_VARS
 from ansible_creator.exceptions import CreatorError
+from ansible_creator.galaxy_cfg import (
+    GALAXY_SERVER_PRESETS,
+    has_control_or_linebreak,
+    render_ansible_cfg,
+    update_ansible_cfg,
+)
 from ansible_creator.templar import Templar
-from ansible_creator.types import TemplateData
+from ansible_creator.types import GalaxyServer, TemplateData
 from ansible_creator.utils import (
     Copier,
     DestinationFile,
@@ -64,6 +70,12 @@ class Add:
 
         self._skip_collection_check = config.skip_collection_check
         self._scm_provider: str = config.scm_provider
+        self._galaxy_server_id: str = config.galaxy_server_id
+        self._galaxy_server_url: str = config.galaxy_server_url
+        self._galaxy_server_auth_url: str = config.galaxy_server_auth_url
+        self._galaxy_server_token_required: bool = config.galaxy_server_token_required
+        self._galaxy_server_no_validate_certs: bool = config.galaxy_server_no_validate_certs
+        self._galaxy_server_preset: str | None = config.galaxy_server_preset
 
     @property
     def _plugin_type_output(self) -> str:
@@ -181,6 +193,9 @@ class Add:
             template_data = self._get_devcontainer_template_data()
         elif self._resource_type == "execution-environment":
             template_data = self._get_ee_template_data()
+        elif self._resource_type == "galaxy-server":
+            self._add_galaxy_server()
+            return
         elif self._resource_type in {"play-argspec", "playbook", "ai", "ee-ci"}:
             template_data = self._get_template_data()
         elif self._resource_type == "role":
@@ -192,6 +207,102 @@ class Add:
             raise CreatorError(msg)
 
         self._perform_resource_scaffold(template_data, dest_path)
+
+    def _resolve_galaxy_servers(self) -> tuple[GalaxyServer, ...]:
+        """Resolve and validate Galaxy server entries from CLI/config options.
+
+        Returns:
+            Tuple of validated ``GalaxyServer`` entries to write.
+
+        Raises:
+            CreatorError: If options are missing, conflicting, or invalid.
+        """
+        has_individual_flags = any(
+            (
+                self._galaxy_server_id,
+                self._galaxy_server_url,
+                self._galaxy_server_auth_url,
+                self._galaxy_server_token_required,
+                self._galaxy_server_no_validate_certs,
+            ),
+        )
+        if self._galaxy_server_preset:
+            if has_individual_flags:
+                msg = (
+                    "Cannot combine --preset with individual server flags "
+                    "(--id, --url, --auth-url, --token-required, --no-validate-certs)."
+                )
+                raise CreatorError(msg)
+            if self._galaxy_server_preset not in GALAXY_SERVER_PRESETS:
+                valid = ", ".join(sorted(GALAXY_SERVER_PRESETS))
+                msg = (
+                    f"Unknown galaxy server preset '{self._galaxy_server_preset}'. "
+                    f"Choose from: {valid}"
+                )
+                raise CreatorError(msg)
+            return GALAXY_SERVER_PRESETS[self._galaxy_server_preset]
+
+        if not self._galaxy_server_id:
+            msg = "Missing required argument '--id' (or specify '--preset')."
+            raise CreatorError(msg)
+        if has_control_or_linebreak(self._galaxy_server_id):
+            msg = "Galaxy server '--id' must not contain control or line-break characters."
+            raise CreatorError(msg)
+        if not self._galaxy_server_url.strip():
+            msg = "Missing required argument '--url' (or specify '--preset')."
+            raise CreatorError(msg)
+        if has_control_or_linebreak(self._galaxy_server_url):
+            msg = "Galaxy server '--url' must not contain control or line-break characters."
+            raise CreatorError(msg)
+        if has_control_or_linebreak(self._galaxy_server_auth_url):
+            msg = "Galaxy server '--auth-url' must not contain control or line-break characters."
+            raise CreatorError(msg)
+
+        server = GalaxyServer.from_dict(
+            {
+                "id": self._galaxy_server_id,
+                "url": self._galaxy_server_url.strip(),
+                "auth_url": self._galaxy_server_auth_url.strip(),
+                "token_required": self._galaxy_server_token_required,
+                "validate_certs": not self._galaxy_server_no_validate_certs,
+            },
+        )
+        return (server,)
+
+    def _add_galaxy_server(self) -> None:
+        """Create or update ansible.cfg with the configured Galaxy server(s)."""
+        servers = self._resolve_galaxy_servers()
+        ansible_cfg_path = self._add_path / "ansible.cfg"
+
+        if not ansible_cfg_path.exists():
+            with ansible_cfg_path.open("w", encoding="utf-8", newline="\n") as file_handle:
+                file_handle.write(render_ansible_cfg(servers))
+            self.output.note(f"Galaxy server configuration written to {ansible_cfg_path}")
+            return
+
+        with ansible_cfg_path.open("r", encoding="utf-8", newline="") as file_handle:
+            content = file_handle.read()
+        effective_overwrite = (self._overwrite or self._force) and not self._no_overwrite
+        modified = False
+
+        for server in servers:
+            content, status = update_ansible_cfg(
+                content,
+                server,
+                overwrite=effective_overwrite,
+            )
+            if status == "skipped":
+                self.output.warning(
+                    f"Galaxy server '{server.id}' already exists in {ansible_cfg_path}. "
+                    "Skipping (use --overwrite to update).",
+                )
+            else:
+                modified = True
+
+        if modified:
+            with ansible_cfg_path.open("w", encoding="utf-8", newline="") as file_handle:
+                file_handle.write(content)
+            self.output.note(f"Galaxy server configuration updated in {ansible_cfg_path}")
 
     def _perform_resource_scaffold(self, template_data: TemplateData, dest_path: Path) -> None:
         """Perform the actual scaffolding process using the provided template data.
