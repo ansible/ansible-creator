@@ -16,6 +16,7 @@ if TYPE_CHECKING:
 
 
 _SECTION_HEADER_RE = re.compile(r"^\[(.+)\]")
+_INLINE_SEMICOLON_RE = re.compile(r"\s;")
 _SERVER_LIST_RE = re.compile(r"^(\s*server_list\s*[=:])(.*)$", re.IGNORECASE)
 _LINE_BREAK_RE = re.compile(r"\r\n|\n|\r")
 _CONTROL_OR_LINEBREAK_RE = re.compile(r"[\x00-\x1f\x7f\x85\u2028\u2029]")
@@ -150,7 +151,8 @@ def _iter_section_bounds(lines: list[str]) -> list[tuple[str, int, int]]:
         cur_indent = len(line) - len(stripped)
         if indent_level is not None and cur_indent > indent_level:
             continue
-        match = _SECTION_HEADER_RE.match(stripped)
+        header_line = _INLINE_SEMICOLON_RE.split(stripped, maxsplit=1)[0].rstrip()
+        match = _SECTION_HEADER_RE.match(header_line)
         if match:
             headers.append((match.group(1), idx))
             indent_level = None
@@ -366,16 +368,49 @@ def _find_last_server_list(
     return last_match
 
 
+def _get_default_server_ids(lines: list[str]) -> list[str]:
+    """Return effective ``server_list`` IDs inherited from ``[DEFAULT]``.
+
+    Args:
+        lines: All lines of the INI file.
+
+    Returns:
+        Ordered list of server IDs from the effective ``[DEFAULT]``
+        ``server_list``, or an empty list if none is defined.
+    """
+    default_sections: list[tuple[int, int]] = []
+    search_from = 0
+    while (bounds := _find_section_bounds(lines, "DEFAULT", start_from=search_from)) is not None:
+        default_sections.append(bounds)
+        search_from = bounds[1]
+    if not default_sections:
+        return []
+    last_match = _find_last_server_list(lines, default_sections)
+    if last_match is None:
+        return []
+    idx, end, match = last_match
+    first_val, _ = _split_inline_comment(match.group(2))
+    opt_indent = len(lines[idx]) - len(lines[idx].lstrip())
+    cont_parts, _ = _collect_server_list_continuations(lines, idx + 1, end, opt_indent)
+    return [
+        item.strip()
+        for part in [first_val, *cont_parts]
+        for item in part.split(",")
+        if item.strip()
+    ]
+
+
 def _ensure_server_in_galaxy_section(lines: list[str], server_id: str) -> list[str]:
     """Ensure ``[galaxy]`` exists and includes ``server_id`` in ``server_list``.
 
     Preserves all existing comments, multi-line formatting, and unrelated
     sections verbatim. When duplicate ``[galaxy]`` sections exist, updates the
-    effective (last) ``server_list`` entry.
+    effective (last) ``server_list`` entry. When ``[galaxy]`` has no
+    ``server_list``, preserves any entries inherited from ``[DEFAULT]``.
 
     Args:
         lines: Existing ``ansible.cfg`` lines.
-        server_id: Server identifier to include in ``server_list``.
+        server_id: The server ID to ensure is listed.
 
     Returns:
         Updated list of lines.
@@ -386,21 +421,33 @@ def _ensure_server_in_galaxy_section(lines: list[str], server_id: str) -> list[s
         galaxy_sections.append(bounds)
         search_from = bounds[1]
 
+    if galaxy_sections:
+        last_match = _find_last_server_list(lines, galaxy_sections)
+        if last_match is not None:
+            return _append_to_server_list(
+                lines,
+                last_match[0],
+                last_match[1],
+                last_match[2],
+                server_id,
+            )
+
+    merged_ids = _get_default_server_ids(lines)
+    if server_id not in merged_ids:
+        merged_ids.append(server_id)
+    server_list_line = f"server_list = {', '.join(merged_ids)}"
+
     if not galaxy_sections:
         while lines and not lines[-1].strip():
             lines.pop()
-        lines.extend(["", "[galaxy]", f"server_list = {server_id}"])
+        lines.extend(["", "[galaxy]", server_list_line])
         return lines
-
-    last_match = _find_last_server_list(lines, galaxy_sections)
-    if last_match is not None:
-        return _append_to_server_list(lines, last_match[0], last_match[1], last_match[2], server_id)
 
     last_start, last_end = galaxy_sections[-1]
     insert_idx = last_end
     while insert_idx > last_start + 1 and not lines[insert_idx - 1].strip():
         insert_idx -= 1
-    lines.insert(insert_idx, f"server_list = {server_id}")
+    lines.insert(insert_idx, server_list_line)
     return lines
 
 
