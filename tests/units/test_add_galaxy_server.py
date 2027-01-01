@@ -845,3 +845,65 @@ def test_update_ansible_cfg_indented_sections_and_sibling_options() -> None:
     assert status3 == "added"
     assert "  roles_path = ./roles\n  server_list = hub_a, galaxy\n" in out3
     assert out3.count("server_list") == 1
+
+
+def test_update_ansible_cfg_section_header_inline_semicolon_comment_with_brackets() -> None:
+    """Test inline semicolon comments containing brackets do not break section matching."""
+    existing = (
+        "[galaxy] ; [cluster]\n"
+        "server_list = galaxy\n\n"
+        "[galaxy_server.galaxy] ; [production]\n"
+        "url = https://old.example.com/\n"
+    )
+    out_skip, status_skip = update_ansible_cfg(
+        existing,
+        COMMUNITY_GALAXY_SERVER,
+        overwrite=False,
+    )
+    assert status_skip == "skipped"
+    assert out_skip == existing
+
+    out_upd, status_upd = update_ansible_cfg(
+        existing,
+        COMMUNITY_GALAXY_SERVER,
+        overwrite=True,
+    )
+    assert status_upd == "updated"
+    assert out_upd.count("[galaxy_server.galaxy]") == 1
+    assert "url = https://galaxy.ansible.com/\n" in out_upd
+    assert out_upd.count("[galaxy]") == 1
+
+
+def test_update_ansible_cfg_preserves_default_section_server_list() -> None:
+    """Test [DEFAULT] server_list entries are preserved when creating or filling [galaxy]."""
+    # No [galaxy] section yet, [DEFAULT] has server_list with inline comment
+    cfg_no_galaxy = "[DEFAULT] ; [global]\nserver_list = private_hub ; corp\n"
+    out1, status1 = update_ansible_cfg(cfg_no_galaxy, COMMUNITY_GALAXY_SERVER)
+    assert status1 == "added"
+    assert "\n[galaxy]\nserver_list = private_hub, galaxy\n" in out1
+
+    # Existing [galaxy] without server_list inherits multi-line [DEFAULT] server_list
+    cfg_empty_galaxy = (
+        "[DEFAULT]\nserver_list =\n    hub_a\n    hub_b\n\n[galaxy]\nignore_certs = true\n"
+    )
+    out2, status2 = update_ansible_cfg(cfg_empty_galaxy, COMMUNITY_GALAXY_SERVER)
+    assert status2 == "added"
+    assert "[galaxy]\nignore_certs = true\nserver_list = hub_a, hub_b, galaxy\n" in out2
+
+    # [DEFAULT] already contains the target server ID (no duplication)
+    cfg_already_listed = "[DEFAULT]\nserver_list = private_hub, galaxy\n"
+    out3, status3 = update_ansible_cfg(cfg_already_listed, COMMUNITY_GALAXY_SERVER)
+    assert status3 == "added"
+    assert "\n[galaxy]\nserver_list = private_hub, galaxy\n" in out3
+
+    # [DEFAULT] without server_list does not add spurious entries
+    cfg_default_other = "[DEFAULT]\nfoo = bar\n"
+    out4, status4 = update_ansible_cfg(cfg_default_other, COMMUNITY_GALAXY_SERVER)
+    assert status4 == "added"
+    assert "\n[galaxy]\nserver_list = galaxy\n" in out4
+
+    # Existing [galaxy] with its own server_list keeps its override over [DEFAULT]
+    cfg_override = "[DEFAULT]\nserver_list = private_hub\n\n[galaxy]\nserver_list = explicit_hub\n"
+    out5, status5 = update_ansible_cfg(cfg_override, COMMUNITY_GALAXY_SERVER)
+    assert status5 == "added"
+    assert "[galaxy]\nserver_list = explicit_hub, galaxy\n" in out5
